@@ -1,16 +1,8 @@
-# Python-generated files
 __pycache__/
-*.py[oc]
-build/
+*.py[cod]
+*$py.class
+.venv/
 dist/
-wheels/
-*.egg-info
-
-# Virtual environments
-.venv
-
-# Android ART runtime AOT compilation output
-src/data/
-oat/
-*.flock
-
+build/
+*.egg-info/
+.DS_Store

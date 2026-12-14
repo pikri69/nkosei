@@ -1,13 +1,13 @@
 [project]
-name = "kosei"
-version = "0.1.0"
-description = "Compiles, packages, and signs Android APKs directly on Android devices via Termux"
+name = "nkosei"
+version = "0.2.0"
+description = "Compiles, packages, and signs Android APKs directly on Android devices via Termux (forked from kosei)"
 readme = "README.md"
-requires-python = ">=3.7"
+requires-python = ">=3.11"
 dependencies = []
 
 [project.scripts]
-kosei = "kosei:main"
+nkosei = "nkosei:main"
 
 [build-system]
 requires = ["hatchling"]

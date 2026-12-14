@@ -6,8 +6,8 @@
     android:versionName="1.0">
 
     <uses-sdk
-        android:minSdkVersion="21"
-        android:targetSdkVersion="33" />
+        android:minSdkVersion="24"
+        android:targetSdkVersion="34" />
 
     <application
         android:icon="@drawable/ic_launcher"
