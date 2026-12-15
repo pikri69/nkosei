@@ -13,7 +13,7 @@ USER_TEMPLATES = HOME / "templates"
 TOOLCHAIN_VERSION = "v0.1.0"
 RELEASE_URL = os.environ.get(
     "NKOSEI_TOOLCHAIN_URL",
-    f"https://github.com/farhaanaliii/kosei-toolchain/releases/download/{TOOLCHAIN_VERSION}",
+    f"https://github.com/pikri69/nkosei-toolchain/releases/download/{TOOLCHAIN_VERSION}",
 )
 
 # needed for every build
