@@ -60,20 +60,23 @@ def link_resources(project: Project, deps: Deps) -> None:
 
     params = (f"{project.min_sdk}|{project.target_sdk}|{project.version_code}|{project.version_name}|"
               f"{','.join(extra_pkgs)}|{project.package_name}")
-    fp = fingerprint(project.path, [project.manifest, *lib_flats, *app_flats, *(f for d in asset_dirs for f in _files(d))],
+    manifest = project.merged_manifest
+    fp = fingerprint(project.path, [manifest, *lib_flats, *app_flats, *(f for d in asset_dirs for f in _files(d))],
                      extra=params)
-    if project.current("link", fp, project.apk) and any(project.generated.rglob("R.java")):
+    if project.current("link", fp, project.apk, project.proguard_aapt) and any(project.generated.rglob("R.java")):
         return
 
     info("linking resources")
     shutil.rmtree(project.generated, ignore_errors=True)
     project.generated.mkdir(parents=True)
     project.apk.unlink(missing_ok=True)
+    project.proguard_aapt.unlink(missing_ok=True)
 
     args = [
         aapt2, "link",
         "-I", TOOLCHAIN / "android.jar",
-        "--manifest", project.manifest,
+        "--manifest", manifest,
+        "--proguard", project.proguard_aapt,
         "--java", project.generated,
         "--min-sdk-version", project.min_sdk,
         "--target-sdk-version", project.target_sdk,

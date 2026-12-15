@@ -14,18 +14,25 @@ Fork of [farhaanaliii/kosei](https://github.com/farhaanaliii/kosei).
 
 ## Changes from `kosei`
 
-- **APK install fallback in `nkosei run`:** When `pm install` fails or isn't permitted, copies the APK to `/sdcard/Download/.nkosei_tmp.apk` (overwritten on each run) before invoking `termux-open`, avoiding *"There was a problem parsing the package"* errors from Termux `FileProvider` streams. Falls back to the original APK path with a warning if `/sdcard/Download` isn't accessible or copying fails (e.g. before running `termux-setup-storage`).
+- **Custom templates:** `nkosei new -t/--template` loads templates from `~/.nkosei/templates/` (or `$NKOSEI_HOME/templates/`), the built-in `default`, or a directory path.
+- **APK install fallback in `nkosei run`:** Copies the APK to `/sdcard/Download/.nkosei_tmp.apk` (overwritten on each run) before invoking `termux-open` when `pm install` isn't available, avoiding Termux `FileProvider` parsing errors. Falls back to the original APK path with a warning if `/sdcard/Download` isn't accessible.
+- **Manifest validation & merging tweaks:** Skips `tools:node="remove"` entries in validation, checks `android:targetActivity` for `<activity-alias>`, normalizes relative class names for duplicate checks, and substitutes `${applicationId}`/`${packageName}` inside `<queries>`.
+- **Safer R8 heap default:** `r8_heap` defaults to `"512m"` instead of `"1g"` because `-Xmx1g` aborts on devices with lower `dalvikvm` heap limits.
+- **Automatic `lambda-stubs.jar` & read-only toolchain permissions:** `nkosei setup` downloads `lambda-stubs.jar` when listed in `checksums.sha256`, or compiles `java.lang.invoke` stubs (`LambdaMetafactory`, `SerializedLambda`, `StringConcatException`, `StringConcatFactory`) locally using `ecj.jar` when the release doesn't ship it. It also sets `ecj.jar` and `d8.dex` to read-only (`0444`) so Android 14+ `dalvikvm` won't abort when loading them.
 
 ## Build Pipeline
 
 ```text
-resolve deps      ->  app/libs/*.jar|aar + Maven coordinates from nkosei.toml (cached in ~/.nkosei/cache)
-aapt2 compile     ->  res/ (app + AARs) into .flat files
-aapt2 link        ->  .flat + manifest -> unsigned .apk + R.java (+ R for AAR packages)
-BuildConfig.java  ->  generated (DEBUG, APPLICATION_ID, VERSION_CODE, VERSION_NAME, BUILD_TYPE)
-ecj (dalvikvm)    ->  .java -> .class
-d8 (dalvikvm)     ->  .class + dependency jars -> classes.dex (+ classes2.dex ... automatically)
-python            ->  add dex + native libs, align (4 B / 16 KiB for .so), sign v1 + v2
+validate manifest  ->  catch missing/duplicate components, android:exported, invalid SDK bounds
+resolve deps       ->  app/libs/*.jar|aar + Maven coordinates from nkosei.toml (cached in ~/.nkosei/cache)
+merge manifests    ->  merge AAR AndroidManifest.xml files into build/merged/AndroidManifest.xml
+aapt2 compile      ->  res/ (app + AARs) into .flat files
+aapt2 link         ->  .flat + merged manifest -> unsigned .apk + R.java + proguard-aapt.txt
+BuildConfig.java   ->  generated (DEBUG, APPLICATION_ID, VERSION_CODE, VERSION_NAME, BUILD_TYPE)
+ecj (dalvikvm)     ->  .java -> .class
+validate classes   ->  verify manifest components and <application android:name> exist
+d8 / R8 (dalvikvm) ->  pre-dex libs (cached for min_sdk >= 21) + app classes, or shrink with R8
+python             ->  add dex (app first, then cached libs) + native libs, align (4 B / 16 KiB for .so), sign v1 + v2
 ```
 
 Every stage is skipped when its inputs are unchanged. Deleted or renamed sources never leave stale classes behind.
@@ -38,6 +45,7 @@ Every stage is skipped when its inputs are unchanged. Deleted or renamed sources
 - **dalvikvm** *(built into Android)*
 - **Toolchain** in `~/.nkosei/toolchain/` (downloaded via `nkosei setup`)
 - **termux-tools** (`pkg install termux-tools`) + `termux-setup-storage` *(recommended for `nkosei run` system installer fallback)*
+- **android-tools** (`pkg install android-tools`) *(optional; needed for `nkosei logcat` over adb to read other apps' logs)*
 - **openssl-tool** (`pkg install openssl-tool`) *(only if your release signing key is password-protected or to generate/inspect keys)*
 
 `zipalign`, `apksigner`, `keytool`, and OpenJDK are **not** needed: alignment and RSA v1 + v2 APK signing are implemented in pure Python, and Java/DEX compilation runs directly on Android's `dalvikvm`.
@@ -68,8 +76,10 @@ nkosei new Hello -p com.mycompany.hello -d ./projects
 nkosei new Hello -t mytemplate        # use custom template (name in ~/.nkosei/templates or path)
 nkosei build ./projects/Hello          # debug APK, signed with debug.pk8
 nkosei build [project] --release       # release APK, signed with [signing] from nkosei.toml / nkosei.local.toml
-nkosei run [project] [--release]       # build, install (via pm or system installer), and launch
-nkosei clean [project]                 # remove build/ directory (keeps built .apk files in project root)
+nkosei build [project] --shrink        # shrink/obfuscate with R8 (also auto-enabled on --release when shrink = true)
+nkosei run [project] [--release] [--shrink] [--logs]  # build, install, launch, and optionally follow logcat
+nkosei logcat [project] [-c] [-a]      # follow app logs (-c clears buffer, -a shows unfiltered output)
+nkosei clean [project] [--cache]       # remove build/ (--cache also clears ~/.nkosei/cache/dex)
 nkosei setup [-f]                      # download (or force-redownload) toolchain files
 nkosei doctor                          # check all required and optional dependencies
 nkosei --version                       # print installed version
@@ -82,7 +92,15 @@ Add `-v` / `--verbose` to any subcommand to print every executed subprocess and 
 **Outputs:**
 - `build/<App>_unsigned.apk`
 - `build/<App>_aligned.apk`
+- `build/merged/AndroidManifest.xml` (when AAR dependencies ship manifests)
+- `build/proguard-aapt.txt` (and `build/mapping.txt` when shrinking with R8)
 - `<App>_v<versionName>.apk` in the project root
+
+### Logcat
+
+Android restricts reading other apps' logs to `adb`. When an `adb` device is connected, `nkosei logcat` uses `adb logcat` and filters to your app's package/PID (tracking process starts, deaths, and `AndroidRuntime` crashes). Without `adb`, it falls back to local `logcat`, which on a non-rooted device mostly shows Termux's own logs.
+
+To read your app's logs directly on the device, install `android-tools` and connect via Android's Wireless Debugging (`adb pair` then `adb connect`).
 
 ### Custom Templates
 
@@ -98,6 +116,7 @@ Pass `-t` / `--template` with a template name from `~/.nkosei/templates/` (or `$
 MyApp/
 ├── app/
 │   ├── libs/                       # local .jar and .aar dependencies
+│   ├── proguard-rules.pro          # optional R8/ProGuard keep rules
 │   └── src/main/
 │       ├── AndroidManifest.xml
 │       ├── java/                   # Java sources (custom BuildConfig.java skips auto-generation)
@@ -106,7 +125,7 @@ MyApp/
 │       └── jniLibs/<abi>/*.so      # optional native libs (16 KiB aligned; overrides AAR jni/)
 ├── nkosei.toml                     # optional project config
 ├── nkosei.local.toml               # optional local overrides (git-ignored)
-├── build/                          # intermediates, stage cache, build.log
+├── build/                          # intermediates, stage cache, merged manifest, mapping.txt, build.log
 └── <App>_v<versionName>.apk        # final signed APK
 ```
 
@@ -124,6 +143,10 @@ target_sdk = 34
 
 [build]
 java_version = "1.8"         # default Java source/target version (set "" for ecj's own default)
+shrink = false               # run R8 on --release builds (--shrink enables it on any build)
+obfuscate = true             # set false to pass --no-minification to R8
+proguard = []                # extra ProGuard/R8 rule files, relative to project root
+r8_heap = "512m"             # heap limit passed to dalvikvm for R8 (raise if needed)
 
 [dependencies]
 maven = ["androidx.appcompat:appcompat:1.6.1"]
@@ -144,6 +167,12 @@ key_pass = "your-key-password"
 - `version_code`, `version_name`, `min_sdk`, and `target_sdk` fall back to `AndroidManifest.xml`, then `1`, `"1.0"`, `24`, and `34`.
 - Relative `key` and `cert` paths are resolved from the project root (`~` is expanded). Only RSA keys are supported.
 - For encrypted PKCS#8 DER keys, password lookup order is: env var (`key_pass_env`, default `NKOSEI_KEY_PASS`), then `key_pass` in `nkosei.local.toml`, then an interactive prompt (when stdin is a TTY). Setting `key_pass` in `nkosei.toml` prints a warning.
+
+### Shrinking (R8)
+
+R8 is already bundled inside `d8.dex`, so no extra download is needed. Enable it with `--shrink` or by setting `shrink = true` under `[build]` for `--release` builds. Rules are loaded from `build/proguard-aapt.txt`, built-in defaults, each AAR's `proguard.txt`, `app/proguard-rules.pro`, and any paths listed in `[build] proguard`.
+
+If R8 fails on missing classes from optional library references, add `-dontwarn the.package.**` (or explicit `-keep` rules) to `app/proguard-rules.pro`.
 
 ### Generating & Verifying a Release Key (No `keytool` Needed)
 
@@ -171,7 +200,9 @@ python -c 'import zipfile, subprocess; data = zipfile.ZipFile("App_v1.0.apk").re
 
 - `app/libs/*.jar` and `app/libs/*.aar` are picked up automatically.
 - `maven = [...]` resolves transitive dependencies from POMs (Google Maven, then Maven Central). Highest version wins; `test`, `provided`, `system`, and `optional` scopes are skipped.
-- **AARs:** `classes.jar`, `libs/*.jar`, `res/`, `assets/`, and `jni/` native libraries (aligned to 16 KiB) are merged automatically. Resources use `--auto-add-overlay` so app resources override AAR resources, `R.java` is generated for each AAR package, and project `app/src/main/jniLibs/` overrides AAR `jni/` libraries. **AndroidManifest.xml files inside AARs are not merged**, so copy any required permissions, services, or activities into your own manifest.
+- **AARs:** `classes.jar`, `libs/*.jar`, `res/`, `assets/`, `proguard.txt`, and `jni/` native libraries (aligned to 16 KiB) are picked up automatically. Resources use `--auto-add-overlay` so app resources override AAR resources, `R.java` is generated for each AAR package, and project `app/src/main/jniLibs/` overrides AAR `jni/` libraries.
+- **Manifest merging:** AAR `AndroidManifest.xml` files are merged with a small subset of Gradle's rules (`uses-permission`, `permission`, `uses-feature`, `queries`, and `<application>` children such as components, `meta-data`, `uses-library`, and `property`). The app manifest wins on matching `<tag android:name>` entries. `${applicationId}` and `${packageName}` are substituted (including inside `<queries>`), and relative class names are qualified with the library's package. `tools:node="remove"` drops an element and blocks the library's copy; other `tools:*` attributes aren't interpreted.
+- **Pre-dex cache:** When `min_sdk >= 21` and R8 shrinking is off, library jars are pre-dexed once into `~/.nkosei/cache/dex/` (up to 6 entries kept) and reused across builds and projects. Clear it with `nkosei clean --cache`.
 - **Not supported:** Gradle-only module metadata (certain `-android` / KMP artifacts), BOM imports, Kotlin sources, and annotation processors.
 
 ## Toolchain (`~/.nkosei/toolchain/`)
@@ -181,11 +212,11 @@ python -c 'import zipfile, subprocess; data = zipfile.ZipFile("App_v1.0.apk").re
 | `android.jar` | Android framework resources for `aapt2 link -I` |
 | `android.classes.jar` | Android framework classes for `ecj` and `d8 --lib` |
 | `ecj.jar` | Eclipse Java Compiler run on `dalvikvm` (an executable `ecj18` wrapper in `toolchain/` is used instead if present) |
-| `d8.dex` | Android D8 dexer run on `dalvikvm` |
+| `d8.dex` | Android D8 dexer and R8 shrinker run on `dalvikvm` |
 | `debug.pk8`, `debug.x509.pem` | Default debug signing keypair |
-| `lambda-stubs.jar` *(optional)* | Allows `ecj` to compile Java 8 lambdas against `android.jar` |
+| `lambda-stubs.jar` *(optional)* | Lets `ecj` compile Java 8 lambdas against `android.jar` (downloaded if present in `checksums.sha256`, otherwise generated during `nkosei setup`) |
 
-`nkosei setup` downloads `toolchain.tar.gz` (or missing individual files) and verifies SHA-256 checksums against `checksums.sha256`.
+`nkosei setup` downloads `toolchain.tar.gz` (or missing individual files), verifies SHA-256 checksums against `checksums.sha256`, marks `ecj.jar`/`d8.dex` read-only for Android 14+, and ensures `lambda-stubs.jar` is present.
 
 ## Credits
 

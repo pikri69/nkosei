@@ -66,7 +66,8 @@ def run(cmd, what: str, env=None, strip: str = "", tail: int = 60):
         lines = out.splitlines()
         if not state.verbose and len(lines) > tail:
             lines = lines[:tail] + [f"... {len(lines) - tail} more lines (see build/build.log, or use -v)"]
-        raise KoseiError(f"{what} failed\n" + "\n".join(lines))
+        detail = "\n" + "\n".join(lines) if lines else f" (exit {res.returncode})"
+        raise KoseiError(f"{what} failed{detail}")
     return res
 
 

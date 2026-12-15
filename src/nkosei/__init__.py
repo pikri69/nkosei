@@ -7,6 +7,7 @@ from . import setup
 from .build import build
 from .device import install_and_launch
 from .generator import create_project
+from .logs import stream as stream_logs
 from .project import clean_project
 from .util import KoseiError, state
 
@@ -16,7 +17,7 @@ HELP_FOOTER = """\
 configuration (nkosei.toml & nkosei.local.toml):
   Optional TOML files in the project root (nkosei.local.toml overrides nkosei.toml):
     [app]          name, version_code, version_name, min_sdk, target_sdk
-    [build]        java_version (default: "1.8")
+    [build]        java_version (default: "1.8"), shrink, obfuscate, proguard, r8_heap
     [dependencies] maven = ["group:artifact:version", ...]
     [signing]      key, cert, key_pass_env, key_pass (used only with --release)
 
@@ -72,6 +73,13 @@ def _parser() -> argparse.ArgumentParser:
             action="store_true",
             help="Release build signed with [signing] from nkosei.toml / nkosei.local.toml",
         )
+        p.add_argument(
+            "--shrink",
+            action="store_true",
+            help="Shrink/obfuscate with R8 (release builds do this when [build] shrink = true)",
+        )
+        if name == "run":
+            p.add_argument("--logs", action="store_true", help="Follow the app's logcat after launching")
 
     clean = sub.add_parser(
         "clean",
@@ -80,6 +88,17 @@ def _parser() -> argparse.ArgumentParser:
         description="Remove build/ artifacts and stage caches without deleting built APKs.",
     )
     clean.add_argument("project", nargs="?", type=Path, default=Path("."), help="Project directory (default: .)")
+    clean.add_argument("--cache", action="store_true", help="Also clear the shared pre-dexed library cache")
+
+    lg = sub.add_parser(
+        "logcat",
+        parents=[common],
+        help="Show only your app's log (needs adb for other apps' logs)",
+        description="Stream logcat filtered to the app's package/PID (uses adb if connected, else local logcat).",
+    )
+    lg.add_argument("project", nargs="?", type=Path, default=Path("."), help="Project directory (default: .)")
+    lg.add_argument("-c", "--clear", action="store_true", help="Clear the log buffer first")
+    lg.add_argument("-a", "--all", action="store_true", help="Do not filter by app")
 
     st = sub.add_parser(
         "setup",
@@ -120,15 +139,20 @@ def _dispatch(args) -> int:
             template=args.flag_template,
         ) else 1
     if args.command == "clean":
-        clean_project(args.project)
+        clean_project(args.project, cache=args.cache)
+        return 0
+    if args.command == "logcat":
+        stream_logs(args.project.resolve(), clear=args.clear, show_all=args.all)
         return 0
     if args.command == "setup":
         return 0 if setup.setup_toolchain(force=args.force) else 1
     if args.command == "doctor":
         return 0 if setup.doctor() else 1
-    project = build(args.project.resolve(), release=args.release)
+    project = build(args.project.resolve(), release=args.release, shrink=True if args.shrink else None)
     if args.command == "run":
         install_and_launch(project, project.signed_apk)
+        if args.logs:
+            stream_logs(project.path)
     return 0
 
 

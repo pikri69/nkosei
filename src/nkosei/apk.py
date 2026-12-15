@@ -43,10 +43,13 @@ class _AlignedZip:
         self.z.close()
 
 
-def _dex_files(project: Project) -> list:
-    def num(p: Path) -> int:
-        return int(re.sub(r"\D", "", p.stem) or 1)
-    return sorted(project.bin.glob("classes*.dex"), key=num)
+def _dex_num(p: Path) -> int:
+    return int(re.sub(r"\D", "", p.stem) or 1)
+
+
+def _dex_files(project: Project, deps: Deps) -> list:
+    """App dex files first (so launcher classes stay in classes.dex), then pre-dexed libraries."""
+    return [*sorted(project.bin.glob("classes*.dex"), key=_dex_num), *deps.extra_dex]
 
 
 def _native_libs(project: Project, deps: Deps) -> dict:
@@ -71,7 +74,7 @@ def make_signer(project: Project) -> signing.Signer:
 
 
 def assemble(project: Project, deps: Deps) -> Path:
-    dex_files = _dex_files(project)
+    dex_files = _dex_files(project, deps)
     if not dex_files:
         raise KoseiError("no classes.dex to package")
     signer = make_signer(project)
@@ -87,8 +90,8 @@ def assemble(project: Project, deps: Deps) -> Path:
                     out.add(item.filename, src.read(item), compress=False, align=4)
                 else:
                     out.add(item.filename, src.read(item), compress=item.compress_type != STORED)
-        for dex in dex_files:
-            out.add(dex.name, dex.read_bytes(), compress=True)
+        for index, dex in enumerate(dex_files, 1):
+            out.add("classes.dex" if index == 1 else f"classes{index}.dex", dex.read_bytes(), compress=True)
         for arcname, so in _native_libs(project, deps).items():
             out.add(arcname, so.read_bytes(), compress=False, align=16384)
 

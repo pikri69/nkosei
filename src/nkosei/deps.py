@@ -2,7 +2,7 @@
 
 Maven support is deliberately small: POM-based transitive resolution (compile/runtime scopes,
 highest version wins), downloads cached in ~/.nkosei/cache/maven. Gradle-only metadata and
-BOM imports are not handled. AAR manifests are not merged.
+BOM imports are not handled.
 """
 import os
 import re
@@ -43,6 +43,7 @@ class Aar:
 class Deps:
     jars: list = field(default_factory=list)
     aars: list = field(default_factory=list)
+    extra_dex: list = field(default_factory=list)   # pre-dexed libraries (filled by compile_classes)
 
 
 # ------------------------------------------------------------------ download

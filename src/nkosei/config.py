@@ -1,7 +1,7 @@
 """Optional per-project settings from <project>/nkosei.toml.
 
 [app]            name, version_code, version_name, min_sdk, target_sdk
-[build]          java_version            (e.g. "11"; omit to use ecj's default)
+[build]          java_version, shrink, obfuscate, proguard, r8_heap
 [dependencies]   maven = ["group:artifact:version", ...]
 [signing]        key, cert, key_pass_env, key_pass (used only by `nkosei build --release`)
 

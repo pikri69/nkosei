@@ -5,7 +5,7 @@ from pathlib import Path
 from xml.etree import ElementTree
 
 from nkosei import config
-from nkosei.constants import DEFAULT_MIN_SDK, DEFAULT_TARGET_SDK
+from nkosei.constants import CACHE, DEFAULT_MIN_SDK, DEFAULT_TARGET_SDK
 from nkosei.util import KoseiError
 
 ANDROID_NS = "{http://schemas.android.com/apk/res/android}"
@@ -18,7 +18,10 @@ def _int(value, default: int) -> int:
         return default
 
 
-def clean_project(path: Path) -> None:
+def clean_project(path: Path, cache: bool = False) -> None:
+    if cache:
+        shutil.rmtree(CACHE / "dex", ignore_errors=True)
+        print(f"[*] cleaned dex cache '{CACHE / 'dex'}'")
     build = Path(path).resolve() / "build"
     if build.exists():
         shutil.rmtree(build)
@@ -28,10 +31,12 @@ def clean_project(path: Path) -> None:
 
 
 class Project:
-    def __init__(self, folder: Path, release: bool = False):
+    def __init__(self, folder: Path, release: bool = False, shrink: bool | None = None):
         self.path = Path(folder).resolve()
         self.release = release
         self.config = config.load(self.path)
+        cfg_shrink = bool(config.get(self.config, "build", "shrink", False))
+        self.shrink = (cfg_shrink and release) if shrink is None else shrink
         self._init_paths()
 
         if not self.manifest.is_file():
@@ -54,11 +59,14 @@ class Project:
         self.generated = self.build / "generated"
         self.bin = self.build / "bin"
         self.compiled = self.build / "compiled"
+        self.merged_dir = self.build / "merged"
+        self.proguard_aapt = self.build / "proguard-aapt.txt"
         self.aar_dir = self.build / "aar"
         self._cache_file = self.build / "cache.json"
 
         main_dir = self.path / "app" / "src" / "main"
         self.manifest = main_dir / "AndroidManifest.xml"
+        self.merged_manifest = self.manifest      # replaced by manifests.merge() when AARs bring manifests
         self.res = main_dir / "res"
         self.src = main_dir / "java"
         self.assets = main_dir / "assets"
