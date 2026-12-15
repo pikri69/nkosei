@@ -7,7 +7,7 @@ TEMPLATES = PKG_DIR / "templates" if (PKG_DIR / "templates").is_dir() else PKG_D
 
 HOME = Path(os.environ.get("NKOSEI_HOME", Path.home() / ".nkosei"))
 TOOLCHAIN = HOME / "toolchain"
-CACHE = HOME / "cache"
+CACHE = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "nkosei"
 USER_TEMPLATES = HOME / "templates"
 
 TOOLCHAIN_VERSION = "v0.1.0"

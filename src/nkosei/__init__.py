@@ -5,7 +5,6 @@ from pathlib import Path
 
 from . import setup
 from .build import build
-from .device import install_and_launch
 from .generator import create_project
 from .logs import stream as stream_logs
 from .project import clean_project
@@ -22,7 +21,8 @@ configuration (nkosei.toml & nkosei.local.toml):
     [signing]      key, cert, key_pass_env, key_pass (used only with -r/--release)
 
 environment variables:
-  NKOSEI_HOME           Base directory for toolchain, templates & cache (default: ~/.nkosei)
+  NKOSEI_HOME           Base directory for toolchain & templates (default: ~/.nkosei)
+  XDG_CACHE_HOME        Base directory for cache (default: ~/.cache/nkosei)
   NKOSEI_TOOLCHAIN_URL  Custom release base URL for 'nkosei setup'
   NKOSEI_MAVEN_REPOS    Comma-separated Maven repository URLs
   NKOSEI_KEY_PASS       Password for encrypted PKCS#8 release signing key
@@ -61,27 +61,25 @@ def _parser() -> argparse.ArgumentParser:
         help="Template name in ~/.nkosei/templates, built-in (default, default1), or path (default: default)",
     )
 
-    subcommand_meta = (
-        ("build", "Build a signed APK", "Compile resources, Java, DEX, and package/sign an APK."),
-        ("run", "Build, install and launch the app", "Build, install (via pm or system installer), and launch the app."),
+    bld = sub.add_parser(
+        "build",
+        parents=[common],
+        help="Build a signed APK",
+        description="Compile resources, Java, DEX, and package/sign an APK.",
     )
-    for name, text, desc in subcommand_meta:
-        p = sub.add_parser(name, parents=[common], help=text, description=desc)
-        p.add_argument("project", nargs="?", type=Path, default=Path("."), help="Project directory (default: .)")
-        p.add_argument(
-            "-r",
-            "--release",
-            action="store_true",
-            help="Release build signed with [signing] from nkosei.toml / nkosei.local.toml",
-        )
-        p.add_argument(
-            "-s",
-            "--shrink",
-            action="store_true",
-            help="Shrink/obfuscate with R8 (release builds do this when [build] shrink = true)",
-        )
-        if name == "run":
-            p.add_argument("-l", "--logs", action="store_true", help="Follow the app's logcat after launching")
+    bld.add_argument("project", nargs="?", type=Path, default=Path("."), help="Project directory (default: .)")
+    bld.add_argument(
+        "-r",
+        "--release",
+        action="store_true",
+        help="Release build signed with [signing] from nkosei.toml / nkosei.local.toml",
+    )
+    bld.add_argument(
+        "-s",
+        "--shrink",
+        action="store_true",
+        help="Shrink/obfuscate with R8 (release builds do this when [build] shrink = true)",
+    )
 
     clean = sub.add_parser(
         "clean",
@@ -150,11 +148,7 @@ def _dispatch(args) -> int:
         return 0 if setup.setup_toolchain(force=args.force) else 1
     if args.command == "doctor":
         return 0 if setup.doctor() else 1
-    project = build(args.project.resolve(), release=args.release, shrink=True if args.shrink else None)
-    if args.command == "run":
-        install_and_launch(project, project.signed_apk)
-        if args.logs:
-            stream_logs(project.path)
+    build(args.project.resolve(), release=args.release, shrink=True if args.shrink else None)
     return 0
 
 
