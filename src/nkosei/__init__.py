@@ -19,7 +19,7 @@ configuration (nkosei.toml & nkosei.local.toml):
     [app]          name, version_code, version_name, min_sdk, target_sdk
     [build]        java_version (default: "1.8"), shrink, obfuscate, proguard, r8_heap
     [dependencies] maven = ["group:artifact:version", ...]
-    [signing]      key, cert, key_pass_env, key_pass (used only with --release)
+    [signing]      key, cert, key_pass_env, key_pass (used only with -r/--release)
 
 environment variables:
   NKOSEI_HOME           Base directory for toolchain, templates & cache (default: ~/.nkosei)
@@ -34,7 +34,7 @@ def _parser() -> argparse.ArgumentParser:
         prog="nkosei",
         description="Compiles, packages, and signs Android APKs directly on Android via Termux.",
     )
-    parser.add_argument("--version", action="version", version=f"nkosei {__version__}")
+    parser.add_argument("-V", "--version", action="version", version=f"nkosei {__version__}")
 
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("-v", "--verbose", action="store_true", help="Show every command and its output")
@@ -58,7 +58,7 @@ def _parser() -> argparse.ArgumentParser:
         dest="flag_template",
         metavar="TEMPLATE",
         default="default",
-        help="Template name in ~/.nkosei/templates or built-in, or path (default: default)",
+        help="Template name in ~/.nkosei/templates, built-in (default, default1), or path (default: default)",
     )
 
     subcommand_meta = (
@@ -69,17 +69,19 @@ def _parser() -> argparse.ArgumentParser:
         p = sub.add_parser(name, parents=[common], help=text, description=desc)
         p.add_argument("project", nargs="?", type=Path, default=Path("."), help="Project directory (default: .)")
         p.add_argument(
+            "-r",
             "--release",
             action="store_true",
             help="Release build signed with [signing] from nkosei.toml / nkosei.local.toml",
         )
         p.add_argument(
+            "-s",
             "--shrink",
             action="store_true",
             help="Shrink/obfuscate with R8 (release builds do this when [build] shrink = true)",
         )
         if name == "run":
-            p.add_argument("--logs", action="store_true", help="Follow the app's logcat after launching")
+            p.add_argument("-l", "--logs", action="store_true", help="Follow the app's logcat after launching")
 
     clean = sub.add_parser(
         "clean",
@@ -88,7 +90,7 @@ def _parser() -> argparse.ArgumentParser:
         description="Remove build/ artifacts and stage caches without deleting built APKs.",
     )
     clean.add_argument("project", nargs="?", type=Path, default=Path("."), help="Project directory (default: .)")
-    clean.add_argument("--cache", action="store_true", help="Also clear the shared pre-dexed library cache")
+    clean.add_argument("-c", "--cache", action="store_true", help="Also clear the shared pre-dexed library cache")
 
     lg = sub.add_parser(
         "logcat",

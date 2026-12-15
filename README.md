@@ -14,7 +14,8 @@ Fork of [farhaanaliii/kosei](https://github.com/farhaanaliii/kosei).
 
 ## Changes from `kosei`
 
-- **Custom templates:** `nkosei new -t/--template` loads templates from `~/.nkosei/templates/` (or `$NKOSEI_HOME/templates/`), the built-in `default`, or a directory path.
+- **Built-in & custom templates:** `nkosei new -t/--template` supports built-in templates (`default` and `default1`), user templates from `~/.nkosei/templates/` (or `$NKOSEI_HOME/templates/`), or a directory path. `default1` ships with a `NoActionBar` theme and adaptive `mipmap` launcher icons.
+- **Short CLI flags:** Added short aliases across subcommands (`-r` for `--release`, `-s` for `--shrink`, `-l` for `--logs`, `-c` for `--cache`, and `-V` for `--version`).
 - **APK install fallback in `nkosei run`:** Copies the APK to `/sdcard/Download/.nkosei_tmp.apk` (overwritten on each run) before invoking `termux-open` when `pm install` isn't available, avoiding Termux `FileProvider` parsing errors. Falls back to the original APK path with a warning if `/sdcard/Download` isn't accessible.
 - **Manifest validation & merging tweaks:** Skips `tools:node="remove"` entries in validation, checks `android:targetActivity` for `<activity-alias>`, normalizes relative class names for duplicate checks, and substitutes `${applicationId}`/`${packageName}` inside `<queries>`.
 - **Safer R8 heap default:** `r8_heap` defaults to `"512m"` instead of `"1g"` because `-Xmx1g` aborts on devices with lower `dalvikvm` heap limits.
@@ -73,16 +74,17 @@ nkosei doctor
 
 ```bash
 nkosei new Hello -p com.mycompany.hello -d ./projects
+nkosei new Hello -t default1          # use built-in NoActionBar template with adaptive mipmap icons
 nkosei new Hello -t mytemplate        # use custom template (name in ~/.nkosei/templates or path)
 nkosei build ./projects/Hello          # debug APK, signed with debug.pk8
-nkosei build [project] --release       # release APK, signed with [signing] from nkosei.toml / nkosei.local.toml
-nkosei build [project] --shrink        # shrink/obfuscate with R8 (also auto-enabled on --release when shrink = true)
-nkosei run [project] [--release] [--shrink] [--logs]  # build, install, launch, and optionally follow logcat
+nkosei build [project] -r              # release APK (-r / --release), signed with [signing]
+nkosei build [project] -s              # shrink/obfuscate with R8 (-s / --shrink)
+nkosei run [project] [-r] [-s] [-l]    # build, install, launch, and optionally follow logcat (-l / --logs)
 nkosei logcat [project] [-c] [-a]      # follow app logs (-c clears buffer, -a shows unfiltered output)
-nkosei clean [project] [--cache]       # remove build/ (--cache also clears ~/.nkosei/cache/dex)
+nkosei clean [project] [-c]            # remove build/ (-c / --cache also clears ~/.nkosei/cache/dex)
 nkosei setup [-f]                      # download (or force-redownload) toolchain files
 nkosei doctor                          # check all required and optional dependencies
-nkosei --version                       # print installed version
+nkosei -V                              # print installed version (-V / --version)
 ```
 
 `nkosei new` also accepts positional arguments: `nkosei new <name> [package] [directory]`. If omitted, the package name defaults to `com.example.<name>`.
@@ -102,9 +104,14 @@ Android restricts reading other apps' logs to `adb`. When an `adb` device is con
 
 To read your app's logs directly on the device, install `android-tools` and connect via Android's Wireless Debugging (`adb pair` then `adb connect`).
 
-### Custom Templates
+### Templates
 
-Pass `-t` / `--template` with a template name from `~/.nkosei/templates/` (or `$NKOSEI_HOME/templates/`), the built-in `default`, or a directory path. When creating a project:
+Pass `-t` / `--template` with a built-in template (`default` or `default1`), a template name from `~/.nkosei/templates/` (or `$NKOSEI_HOME/templates/`), or a directory path:
+
+- **`default`:** Standard `Theme.Material.Light` theme with an ActionBar and vector `drawable/ic_launcher.xml`.
+- **`default1`:** `Theme.Material.Light.NoActionBar` theme with adaptive `mipmap` launcher icons (`@mipmap/ic_launcher` and `@mipmap/ic_launcher_round`).
+
+When creating a project:
 
 - `app/src/main/java/package/` is moved to match the chosen package path.
 - `{package_name}` and `{app_name}` are replaced across text files in the template.
@@ -143,7 +150,7 @@ target_sdk = 34
 
 [build]
 java_version = "1.8"         # default Java source/target version (set "" for ecj's own default)
-shrink = false               # run R8 on --release builds (--shrink enables it on any build)
+shrink = false               # run R8 on -r/--release builds (-s/--shrink enables it on any build)
 obfuscate = true             # set false to pass --no-minification to R8
 proguard = []                # extra ProGuard/R8 rule files, relative to project root
 r8_heap = "512m"             # heap limit passed to dalvikvm for R8 (raise if needed)
@@ -151,7 +158,7 @@ r8_heap = "512m"             # heap limit passed to dalvikvm for R8 (raise if ne
 [dependencies]
 maven = ["androidx.appcompat:appcompat:1.6.1"]
 
-[signing]                    # used only when --release is passed
+[signing]                    # used only when -r/--release is passed
 key = "~/.nkosei/toolchain/release_key.pk8"       # PKCS#8 DER (or unencrypted PEM) RSA key
 cert = "~/.nkosei/toolchain/release_key.x509.pem" # X.509 PEM certificate
 key_pass_env = "NKOSEI_KEY_PASS"                  # env var checked for encrypted keys
@@ -170,7 +177,7 @@ key_pass = "your-key-password"
 
 ### Shrinking (R8)
 
-R8 is already bundled inside `d8.dex`, so no extra download is needed. Enable it with `--shrink` or by setting `shrink = true` under `[build]` for `--release` builds. Rules are loaded from `build/proguard-aapt.txt`, built-in defaults, each AAR's `proguard.txt`, `app/proguard-rules.pro`, and any paths listed in `[build] proguard`.
+R8 is already bundled inside `d8.dex`, so no extra download is needed. Enable it with `-s` / `--shrink` or by setting `shrink = true` under `[build]` for `-r` / `--release` builds. Rules are loaded from `build/proguard-aapt.txt`, built-in defaults, each AAR's `proguard.txt`, `app/proguard-rules.pro`, and any paths listed in `[build] proguard`.
 
 If R8 fails on missing classes from optional library references, add `-dontwarn the.package.**` (or explicit `-keep` rules) to `app/proguard-rules.pro`.
 
@@ -202,7 +209,7 @@ python -c 'import zipfile, subprocess; data = zipfile.ZipFile("App_v1.0.apk").re
 - `maven = [...]` resolves transitive dependencies from POMs (Google Maven, then Maven Central). Highest version wins; `test`, `provided`, `system`, and `optional` scopes are skipped.
 - **AARs:** `classes.jar`, `libs/*.jar`, `res/`, `assets/`, `proguard.txt`, and `jni/` native libraries (aligned to 16 KiB) are picked up automatically. Resources use `--auto-add-overlay` so app resources override AAR resources, `R.java` is generated for each AAR package, and project `app/src/main/jniLibs/` overrides AAR `jni/` libraries.
 - **Manifest merging:** AAR `AndroidManifest.xml` files are merged with a small subset of Gradle's rules (`uses-permission`, `permission`, `uses-feature`, `queries`, and `<application>` children such as components, `meta-data`, `uses-library`, and `property`). The app manifest wins on matching `<tag android:name>` entries. `${applicationId}` and `${packageName}` are substituted (including inside `<queries>`), and relative class names are qualified with the library's package. `tools:node="remove"` drops an element and blocks the library's copy; other `tools:*` attributes aren't interpreted.
-- **Pre-dex cache:** When `min_sdk >= 21` and R8 shrinking is off, library jars are pre-dexed once into `~/.nkosei/cache/dex/` (up to 6 entries kept) and reused across builds and projects. Clear it with `nkosei clean --cache`.
+- **Pre-dex cache:** When `min_sdk >= 21` and R8 shrinking is off, library jars are pre-dexed once into `~/.nkosei/cache/dex/` (up to 6 entries kept) and reused across builds and projects. Clear it with `nkosei clean -c`.
 - **Not supported:** Gradle-only module metadata (certain `-android` / KMP artifacts), BOM imports, Kotlin sources, and annotation processors.
 
 ## Toolchain (`~/.nkosei/toolchain/`)
